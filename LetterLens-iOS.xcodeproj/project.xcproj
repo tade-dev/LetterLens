@@ -114,7 +114,7 @@
             "fi",
             "mkdir -p \"${dst}\"",
             "rm -rf \"${dst}/LetterLensShare.appex\"",
-            "cp -R \"${src}\" \"${dst}/\"",
+            "cp -RH \"${src}\" \"${dst}/\"",
             "# Simulator builds are unsigned. A device build signs the copy with the",
             "# entitlements Xcode already processed for the extension target.",
             "#",
