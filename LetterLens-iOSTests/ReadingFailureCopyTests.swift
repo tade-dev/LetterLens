@@ -47,6 +47,36 @@ struct ReadingFailureCopyTests {
         #expect(ScanReadingFailure.message(for: offline).contains("stayed on this iPhone"))
     }
 
+    /// Apple's model refused a letter and the phone showed its raw guardrail text.
+    @Test func anOnDeviceRefusalSaysSoPlainly() {
+        let refused = CardReadFailure(
+            message: "The model’s safety guardrails were triggered.",
+            rawResponses: [],
+            latencyMS: 0,
+            routeLabel: "on-device",
+            attempts: 2,
+            refusedOnDevice: true
+        )
+        #expect(ScanReadingFailure.isOnDeviceRefusal(refused))
+        #expect(ScanReadingFailure.message(for: refused) == ScanReadingFailure.onDeviceRefused)
+
+        var unflagged = refused
+        unflagged.refusedOnDevice = false
+        #expect(ScanReadingFailure.message(for: unflagged) == ScanReadingFailure.onDeviceRefused)
+    }
+
+    @Test func otherFailuresAreNotRefusals() {
+        let cloud = CardReadFailure(
+            message: "No card came back.",
+            rawResponses: [],
+            latencyMS: 0,
+            routeLabel: "cloud",
+            attempts: 1
+        )
+        #expect(!ScanReadingFailure.isOnDeviceRefusal(cloud))
+        #expect(!ScanReadingFailure.isOnDeviceRefusal(URLError(.notConnectedToInternet)))
+    }
+
     @Test func aBusyServiceSaysSo() {
         let busy = NSError(domain: ModelCallClassifier.backendErrorDomain, code: 503)
         #expect(ScanReadingFailure.message(for: busy) == ScanReadingFailure.busy)

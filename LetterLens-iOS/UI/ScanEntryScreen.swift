@@ -50,6 +50,8 @@ struct ScanEntryScreen: View {
     @State private var readingStarted = Date()
     @State private var showUnsupported = false
     @State private var presentedPrompt: UnsupportedDevicePrompt?
+    /// The sheet is up because the on-device model refused the letter, not because it can't run.
+    @State private var sheetAfterRefusal = false
     @State private var showPrivacy = false
     @State private var afterSheet: AfterUnsupportedSheet?
     @State private var captureToken = 0
@@ -105,6 +107,7 @@ struct ScanEntryScreen: View {
             if let presentedPrompt {
                 UnsupportedDeviceSheet(
                     prompt: presentedPrompt,
+                    afterRefusal: sheetAfterRefusal,
                     onReadInCloud: {
                         afterSheet = .readInCloud
                         showUnsupported = false
@@ -225,6 +228,10 @@ struct ScanEntryScreen: View {
             fail: { message in
                 guard handoff.generation == generation else { return }
                 handoff.failureMessage = message
+            },
+            refusedOnDevice: {
+                guard handoff.generation == generation else { return }
+                handoff.refusedOnDevice = true
             }
         )
     }
@@ -258,6 +265,10 @@ struct ScanEntryScreen: View {
                     handoff.failureMessage = ScanReadingFailure.noText
                 }
                 guard handoff.generation == generation else { return }
+                if handoff.refusedOnDevice {
+                    offerCloudAfterRefusal(generation: generation)
+                    return
+                }
                 showReadingFailed = true
                 onReadingFailed()
             }
@@ -356,6 +367,27 @@ struct ScanEntryScreen: View {
     /// Long enough for the picker's dismissal to finish on a slow device.
     static let pickerDismissSettle = 420
 
+    /// The on-device model refused the letter. Go back to Scan and show the same sheet
+    /// as an iPhone without Apple Intelligence. "Read it in the cloud" is the existing
+    /// `.cloud` read, which redacts first. Never upload on gets the no-cloud sheet.
+    private func offerCloudAfterRefusal(generation: UUID) {
+        let images = pages
+        handoff.refusedOnDevice = false
+        withAnimation(pushAnimation) {
+            showReading = false
+        }
+        Task { @MainActor in
+            // Same reason as `pickerDismissSettle`: a sheet presented mid-pop is lost.
+            try? await Task.sleep(for: .milliseconds(ScanEntryScreen.pickerDismissSettle))
+            guard handoff.generation == generation, !showReading else { return }
+            pendingImages = images
+            afterSheet = nil
+            sheetAfterRefusal = true
+            presentedPrompt = preferences.neverUpload ? .keepPrivate : .cloudFallback
+            showUnsupported = true
+        }
+    }
+
     private func openPendingScan() {
         let images = pendingScan
         pendingScan = []
@@ -380,6 +412,7 @@ struct ScanEntryScreen: View {
         handoff.generation = UUID()
         handoff.read = nil
         handoff.failureMessage = nil
+        handoff.refusedOnDevice = false
         showReadingFailed = false
         readingStarted = Date()
         pages = images
@@ -416,6 +449,7 @@ struct ScanEntryScreen: View {
             pendingImages = []
         }
         presentedPrompt = nil
+        sheetAfterRefusal = false
     }
 }
 
@@ -430,6 +464,7 @@ private final class ScanHandoff {
     var generation = UUID()
     var read: LetterRead?
     var failureMessage: String?
+    var refusedOnDevice = false
 }
 
 #if DEBUG

@@ -10,7 +10,8 @@ import os
 
 /// Reads a letter into a validated card through Firebase AI Logic.
 ///
-/// On-device only uses `generativeModelSession(model: FirebaseAI.SystemLanguageModel.default)`.
+/// On-device only uses `generativeModelSession(model:)` with the system model and
+/// `.permissiveContentTransformations` guardrails, because reading a letter is a transformation.
 /// After cloud consent, the card uses `HybridModel(primary: system, secondary: cloudModel)`
 /// and the prompt contains redacted text, because a hybrid fallback can upload that prompt.
 /// Photos are never passed in. The image stays in OCR.
@@ -331,13 +332,14 @@ struct CardService {
             rawResponses: rawResponses,
             latencyMS: Self.milliseconds(started.duration(to: ContinuousClock.now)),
             routeLabel: route.harnessLabel,
-            attempts: rawResponses.count
+            attempts: rawResponses.count,
+            refusedOnDevice: route == .onDeviceOnly && ModelCallClassifier.isOnDeviceGuardrail(error)
         )
     }
 
     /// On-device only does not construct a cloud model. Hybrid and cloud do.
     private func makeSession(route: ModelRoute, ai: FirebaseAI) -> GenerativeModelSession {
-        let system = FirebaseAI.SystemLanguageModel.default
+        let system = FirebaseAI.SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)
         switch route {
         case .onDeviceOnly:
             return ai.generativeModelSession(model: system)
@@ -496,6 +498,9 @@ struct CardReadFailure: LocalizedError {
     /// Route of the call that failed. `on-device` or `cloud`.
     var routeLabel: String?
     var attempts: Int
+    /// The on-device model refused or gave up on this letter and nothing was sent.
+    /// `message` is the framework's own text, so the reader never sees it.
+    var refusedOnDevice = false
 
     var errorDescription: String? { message }
 }

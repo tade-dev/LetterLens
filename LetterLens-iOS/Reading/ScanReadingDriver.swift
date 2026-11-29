@@ -23,7 +23,8 @@ enum ScanReadingDriver {
         readCard: (String) async throws -> CardReadResult,
         redactedDetailCount: (String) -> Int,
         publish: (LetterRead) -> Void,
-        fail: (String) -> Void = { _ in }
+        fail: (String) -> Void = { _ in },
+        refusedOnDevice: () -> Void = {}
     ) async -> LetterRead? {
         guard pages.count == progress.pagesTotal, !pages.isEmpty else {
             fail(ScanReadingFailure.unreadable)
@@ -76,6 +77,9 @@ enum ScanReadingDriver {
         } catch is CancellationError {
             return nil
         } catch {
+            if path == .device, ScanReadingFailure.isOnDeviceRefusal(error) {
+                refusedOnDevice()
+            }
             fail(ScanReadingFailure.message(for: error))
             progress.apply(.failed)
             return nil
@@ -127,7 +131,26 @@ enum ScanReadingFailure {
         localized: "The reading service is busy. Try again in a moment."
     )
 
+    /// Apple's on-device model refused the letter, for example "The model's safety
+    /// guardrails were triggered." Nothing was sent.
+    static let onDeviceRefused = String(
+        localized: "This letter couldn’t be read on your iPhone."
+    )
+
+    /// True when the on-device model refused or gave up. The scan screen then offers
+    /// the cloud sheet instead of the failed screen.
+    static func isOnDeviceRefusal(_ error: Error) -> Bool {
+        if let failure = error as? CardReadFailure, failure.refusedOnDevice {
+            return true
+        }
+        let described = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        return described.localizedCaseInsensitiveContains("guardrail")
+    }
+
     static func message(for error: Error) -> String {
+        if isOnDeviceRefusal(error) {
+            return onDeviceRefused
+        }
         if let described = (error as? LocalizedError)?.errorDescription,
            !described.isEmpty,
            !readsLikeDeveloperText(described) {
