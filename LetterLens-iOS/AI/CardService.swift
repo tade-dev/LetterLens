@@ -331,7 +331,8 @@ struct CardService {
             rawResponses: rawResponses,
             latencyMS: Self.milliseconds(started.duration(to: ContinuousClock.now)),
             routeLabel: route.harnessLabel,
-            attempts: rawResponses.count
+            attempts: rawResponses.count,
+            refusedOnDevice: route == .onDeviceOnly && ModelCallClassifier.isOnDeviceGuardrail(error)
         )
     }
 
@@ -496,6 +497,9 @@ struct CardReadFailure: LocalizedError {
     /// Route of the call that failed. `on-device` or `cloud`.
     var routeLabel: String?
     var attempts: Int
+    /// The on-device model refused or gave up on this letter and nothing was sent.
+    /// `message` is the framework's own text, so the reader never sees it.
+    var refusedOnDevice = false
 
     var errorDescription: String? { message }
 }

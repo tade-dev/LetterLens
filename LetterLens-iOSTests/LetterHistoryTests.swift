@@ -184,6 +184,41 @@ struct LetterHistoryTests {
         #expect(progress.phase == .failed)
     }
 
+    @Test func anOnDeviceRefusalIsReportedSoTheCloudSheetCanOpen() async {
+        for path in [ReadingPath.device, .cloud] {
+            let progress = ReadingProgress(pagesTotal: 1, path: path)
+            var failure: String?
+            var refused = false
+            let read = await ScanReadingDriver.read(
+                pages: [UIImage()],
+                path: path,
+                progress: progress,
+                id: UUID(),
+                createdAt: Date(),
+                schemaVersion: 2,
+                recognize: { _ in "Dear Jane" },
+                readCard: { _ in
+                    throw CardReadFailure(
+                        message: "The model’s safety guardrails were triggered.",
+                        rawResponses: [],
+                        latencyMS: 0,
+                        routeLabel: "on-device",
+                        attempts: 2,
+                        refusedOnDevice: true
+                    )
+                },
+                redactedDetailCount: { _ in 0 },
+                publish: { _ in Issue.record("A refused read must not hand off a letter") },
+                fail: { failure = $0 },
+                refusedOnDevice: { refused = true }
+            )
+            #expect(read == nil)
+            #expect(failure == ScanReadingFailure.onDeviceRefused)
+            #expect(refused == (path == .device), "\(path)")
+            #expect(progress.phase == .failed)
+        }
+    }
+
     private func sampleRead(ocrText: String) -> LetterRead {
         LetterRead(
             id: UUID(uuidString: "20000000-0000-0000-0000-000000000001")!,

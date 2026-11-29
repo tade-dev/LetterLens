@@ -14,6 +14,8 @@ import SwiftUI
 
 struct UnsupportedDeviceSheet: View {
     var prompt: UnsupportedDevicePrompt
+    /// The iPhone can read on its own, but its model refused this letter.
+    var afterRefusal = false
     var onReadInCloud: () -> Void = {}
     var onNotNow: () -> Void = {}
     var onKeepPrivate: () -> Void = {}
@@ -39,12 +41,14 @@ struct UnsupportedDeviceSheet: View {
 
     init(
         prompt: UnsupportedDevicePrompt,
+        afterRefusal: Bool = false,
         onReadInCloud: @escaping () -> Void = {},
         onNotNow: @escaping () -> Void = {},
         onKeepPrivate: @escaping () -> Void = {},
         onOpenPrivacySettings: @escaping () -> Void = {}
     ) {
         self.prompt = prompt
+        self.afterRefusal = afterRefusal
         self.onReadInCloud = onReadInCloud
         self.onNotNow = onNotNow
         self.onKeepPrivate = onKeepPrivate
@@ -121,7 +125,10 @@ struct UnsupportedDeviceSheet: View {
     }
 
     private var title: LocalizedStringKey {
-        switch prompt {
+        if afterRefusal {
+            return "This letter couldn’t be read on your iPhone"
+        }
+        return switch prompt {
         case .cloudFallback:
             "This iPhone can’t read letters privately"
         case .keepPrivate:
@@ -130,7 +137,15 @@ struct UnsupportedDeviceSheet: View {
     }
 
     private var message: LocalizedStringKey {
-        switch prompt {
+        if afterRefusal {
+            switch prompt {
+            case .cloudFallback:
+                return "Apple’s on-device model wouldn’t read this one. We can read it in the cloud with Google’s Gemini instead."
+            case .keepPrivate:
+                return "Apple’s on-device model wouldn’t read this one. You’ve turned on Never upload, so we won’t send your letter anywhere."
+            }
+        }
+        return switch prompt {
         case .cloudFallback:
             "On-device reading needs Apple Intelligence. We can read it in the cloud with Google’s Gemini instead."
         case .keepPrivate:
