@@ -144,7 +144,9 @@ export function mount(root: HTMLElement): void {
   });
 
   function loadFile(file: File): void {
-    void readTxt(file)
+    clearAlert();
+    shell.fileStatus.textContent = isPdfFile(file) ? "Reading the PDF in this browser…" : "";
+    void readLetterFile(file)
       .then((text) => {
         shell.letter.value = text;
         shell.letter.dispatchEvent(new Event("input"));
@@ -560,10 +562,23 @@ function list(items: string[]): HTMLElement {
   return node;
 }
 
+async function readLetterFile(file: File): Promise<string> {
+  if (isPdfFile(file)) {
+    const { extractPdfText } = await import("../extract/pdfText.js");
+    return extractPdfText(file);
+  }
+  return readTxt(file);
+}
+
+function isPdfFile(file: File): boolean {
+  const name = file.name.toLowerCase();
+  return name.endsWith(".pdf") || file.type === "application/pdf";
+}
+
 async function readTxt(file: File): Promise<string> {
   const name = file.name.toLowerCase();
   if (!name.endsWith(".txt") && file.type !== "text/plain") {
-    throw new Error("Upload a .txt file. Photos and PDFs are not read in this version.");
+    throw new Error("Upload a .txt or .pdf file. Photos are not read in this version.");
   }
   if (file.size > 1_000_000) throw new Error("That file is too large. Try a shorter .txt file.");
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -659,7 +674,8 @@ function buildShell(): Shell {
   letter.autocomplete = "off";
   letter.setAttribute("aria-describedby", "letter-help");
   const help = el("p", { id: "letter-help", className: "help" });
-  help.textContent = "Paste the letter, or upload a .txt file. The text stays in this page until you agree to a cloud read.";
+  help.textContent =
+    "Paste the letter, or upload a .txt or .pdf file. The text stays in this page until you agree to a cloud read.";
   // The browser's own file control is the one piece of unstyled chrome on the
   // page. The input stays in the DOM for the keyboard and for assistive tech;
   // the label is what anyone sees, and it doubles as a drop target.
@@ -668,12 +684,12 @@ function buildShell(): Shell {
   fileLabel.htmlFor = "letter-file";
   fileLabel.insertAdjacentHTML("afterbegin", UPLOAD_SVG);
   const dropTitle = el("span", { className: "dropzone-title" });
-  dropTitle.textContent = "Drop a .txt file here";
+  dropTitle.textContent = "Drop a .txt or .pdf file here";
   const dropHint = el("span", { className: "dropzone-hint" });
   dropHint.textContent = "or click to choose a file";
   const file = document.createElement("input");
   file.type = "file";
-  file.accept = ".txt,text/plain";
+  file.accept = ".txt,text/plain,.pdf,application/pdf";
   file.id = "letter-file";
   file.className = "dropzone-input";
   fileLabel.append(dropTitle, dropHint, file);

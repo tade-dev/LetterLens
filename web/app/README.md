@@ -10,7 +10,7 @@ This is the #BuildHybridAI web app. Inference goes through Firebase AI Logic. Th
 - [Google Chrome](https://www.google.com/chrome/) with the built-in on-device model. The Prompt API page is a useful check: `chrome://on-device-internals` should show the model as ready, or you can download it from this app.
 - A Firebase web app config and App Check. The real values stay in `.env.local`, which is gitignored.
 
-Photos and PDFs are not read here. Paste the letter, or upload a `.txt` file. There is no OCR dependency.
+Photos are not read here. Paste the letter, or upload a `.txt` or `.pdf` file. The PDF's text is read in this browser. A scan, which has no text layer, is not read. There is no OCR dependency.
 
 ## Setup
 
@@ -76,7 +76,7 @@ If Remote Config is still publishing schema 1, or it cannot be fetched, the buil
 
 ## Tests
 
-`npm test` compiles the validator, the deadline rule, and the redactor with `tsc`, then runs them with `node --test`. The fixtures are made-up strings. No letter from a real person is in the tests.
+`npm test` compiles the validator, the deadline rule, the redactor, and the PDF text-layer joining with `tsc`, then runs them with `node --test`. The fixtures are made-up strings. No letter from a real person is in the tests.
 
 ```bash
 npm test
