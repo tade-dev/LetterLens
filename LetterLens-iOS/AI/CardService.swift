@@ -10,7 +10,8 @@ import os
 
 /// Reads a letter into a validated card through Firebase AI Logic.
 ///
-/// On-device only uses `generativeModelSession(model: FirebaseAI.SystemLanguageModel.default)`.
+/// On-device only uses `generativeModelSession(model:)` with the system model and
+/// `.permissiveContentTransformations` guardrails, because reading a letter is a transformation.
 /// After cloud consent, the card uses `HybridModel(primary: system, secondary: cloudModel)`
 /// and the prompt contains redacted text, because a hybrid fallback can upload that prompt.
 /// Photos are never passed in. The image stays in OCR.
@@ -338,7 +339,7 @@ struct CardService {
 
     /// On-device only does not construct a cloud model. Hybrid and cloud do.
     private func makeSession(route: ModelRoute, ai: FirebaseAI) -> GenerativeModelSession {
-        let system = FirebaseAI.SystemLanguageModel.default
+        let system = FirebaseAI.SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)
         switch route {
         case .onDeviceOnly:
             return ai.generativeModelSession(model: system)
