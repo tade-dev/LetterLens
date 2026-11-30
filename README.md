@@ -1,52 +1,107 @@
 # LetterLens
 
-LetterLens explains confusing UK official letters (HMRC, council, bank, benefits, school, utilities). You scan or share a letter. The app reads it on device and shows a short card: what it is, what they want you to do, the deadline (or none found), and signs to check.
+Confusing letter? Get the short version.
 
-Built for #BuildHybridAI. Inference goes through Firebase AI Logic, on-device first. Photos and unredacted personal details stay on the device.
+[![LetterLens demo](docs/demo-thumbnail.png)](https://youtu.be/f6gWdoI31bw)
 
-There is also a Chrome web app in [web/app](web/app/README.md). It reads on device with Gemini Nano, takes pasted text or a `.txt` file rather than a photo, and sends a redacted letter to the cloud only after you agree to that exact text. [web/nano-spike](web/nano-spike/README.md) is the throwaway page the Prompt API behaviour was worked out on.
+[Watch the demo on YouTube](https://youtu.be/f6gWdoI31bw)
 
-## Requirements
+LetterLens turns a UK official letter — council tax, HMRC, a bank, benefits, school, utilities — into a short card: what it is, what they want you to do, the amount, the deadline (or none found), and any scam warning signs. Every fact shows where in the letter it was read. It never invents a deadline, and it will never call a letter safe.
 
-- Xcode 27
-- iOS 26.0 or later
-- Swift Package Manager only. The Firebase Apple SDK is already linked from `https://github.com/firebase/firebase-ios-sdk` at version 12.13.0 up to the next major. Linked products: `FirebaseAILogic`, `FirebaseAppCheck`, `FirebaseRemoteConfig`.
+All inference goes through Firebase AI Logic, on-device first. Photos and unredacted personal details stay on the device. Built for #BuildHybridAI.
 
-`12.13.0` itself has a `Package.swift` syntax error and does not include `AppAttestProviderFactory` (added in 12.14.0). The committed `Package.resolved` pins Firebase 12.19.3, the latest 12.x release at the time of this change.
+## Try it
 
-## GoogleService-Info.plist
+### Web
 
-The file is gitignored because this repository is public, so a fresh clone does not build until you add one. The Check GoogleService-Info.plist script phase fails with a message naming the path. Nothing in the app works without it: every route, on-device reading included, goes through a `FirebaseAI` instance that needs a configured `FirebaseApp`.
+Open [https://letterlens-ios.web.app](https://letterlens-ios.web.app) in desktop Chrome.
 
-Xcode 27's JSON project format has no optional-resource attribute. A permanent file reference to a missing plist would fail the Copy Bundle Resources phase in CI. `LetterLens-iOS` is a synchronized folder (`kind: folder` in `project.xcproj`), so the file joins the LetterLens-iOS target on its own once it is present.
+On-device reading uses Gemini Nano, Chrome's built-in model, through Firebase AI Logic. If the page says the on-device model is not ready yet, give Chrome a few minutes to download it, then reload. Paste the letter's text, or upload a `.txt` or `.pdf` file, and press **Read on this device**. The PDF's text is read in the browser with pdfjs-dist; a scan with no text layer cannot be read here, and there is no photo upload.
 
-1. Create a Firebase project. Google Analytics can stay off. Register an iOS app with the bundle ID `com.tade.LetterLens-iOS` (`PRODUCT_BUNDLE_IDENTIFIER` in `LetterLens-iOS.xcodeproj/project.xcproj`).
+Nothing leaves your computer unless you choose a cloud read, and you see the exact redacted text first.
+
+### iPhone
+
+The app needs iOS 26. On-device reading uses Apple Foundation Models, through Firebase AI Logic, and needs a device that can run Apple Intelligence, with Apple Intelligence turned on. On a phone that cannot, or if the on-device read is unavailable or fails, the app can offer an optional cloud read — only after it shows the redacted text and you agree to send it.
+
+Scan a letter with the camera, or import a photo or PDF. You can also share a photo or PDF from Mail, Files or Photos into LetterLens.
+
+## What a card shows
+
+- **What this is** — the kind of letter and the kind of sender
+- **What they want you to do** — one or two plain sentences
+- **Amount and deadline** — only when those words appear in the letter. A deadline is kept only when its quote is a date by which you must act. If none is found, the card says so. It never guesses one.
+- **Watch out** — penalties or important conditions, in plain words
+- **Scam signs** — if the letter has them, the card becomes a warning, with each sign quoted from the letter and how to check with the real organisation
+- **Where it was read** — **Read on this iPhone** or **Read in the cloud** on iOS; **Read on this device** or **Read in the cloud** on the web
+
+**Plan next steps** (iOS) goes further: numbered actions and a short script. That call is always in the cloud, so it is always behind the same redaction preview and consent, and the **Never upload** switch turns it off.
+
+## Privacy
+
+- On-device first. On iPhone, Apple's on-device model reads the letter. On the web, Gemini Nano reads it inside Chrome. No photo is ever sent to the cloud; only OCR or pasted text is used, and only redacted text can be sent after you agree.
+- **Never upload** (iOS, off by default) forces on-device reading. Nothing is sent, and **Plan next steps** is turned off. If the on-device model is unavailable, the app says it cannot read privately on this iPhone and stops.
+- With the switch off, a letter is still read on device first. Only when that is unavailable or fails does a sheet offer the cloud. The sheet shows the redacted text and how many details were removed. Nothing is uploaded until you tap Send.
+- Redaction removes names, addresses, postcodes, account numbers, sort codes, reference numbers, National Insurance numbers, NHS numbers, phone numbers and email addresses. Dates and amounts stay, because the deadline quote needs them. Tokens such as `[NAME_1]` are filled back in on the device before the quote check.
+- App Check is on for iOS and the web. Cloud reads stay off in the hosted web app if App Check cannot start; on-device reading in Chrome still works.
+- Saved history on iPhone is the OCR text and the card, in a local SwiftData store.
+
+## Scam spotting
+
+LetterLens looks for warning signs such as a fee to release money, unofficial payment details, extreme urgency, requests for passwords or card details, and mismatched sender details. Each sign is quoted from the letter. The app tells you to stop and check with the real organisation. It will never tell you a letter is safe or genuine.
+
+## How it's built
+
+- **iOS** — SwiftUI, iOS 26. VisionKit document camera and on-device OCR. Apple Foundation Models through Firebase AI Logic, with permissive content-transformation guardrails (reading a letter is treated as a transformation). When a cloud read is allowed, the card session is a `HybridModel`: the system model is primary, and the Gemini model named by Remote Config `card_model` is secondary.
+- **Web** — TypeScript and Vite. Gemini Nano in desktop Chrome, through Firebase AI Logic (`InferenceMode.ONLY_ON_DEVICE`). `pdfjs-dist` extracts text from an uploaded PDF in the browser. Hosted on Firebase Hosting.
+- **Cloud model** — the Gemini Developer API, also through Firebase AI Logic. The model name comes from Firebase Remote Config (`card_model`, then `fallback_model` after a rate limit or an unavailable response).
+- **Privacy** — Firebase App Check on both clients. Redaction, consent and the source badge are part of the product, not a setting buried in a policy page.
+
+## Repository layout
+
+```
+LetterLens-iOS/          iOS app
+LetterLens-iOSTests/     unit tests (Swift Testing)
+LetterLensShare/         Share extension (copies a photo or PDF into the App Group; the app does the reading)
+Shared/                  App Group inbox used by the app and the extension
+web/app/                 Chrome web app (Vite + TypeScript)
+web/nano-spike/          throwaway page used to work out Prompt API behaviour
+docs/                    Devpost draft and the demo thumbnail
+design/                  source artwork for the app icon
+firebase/                Remote Config template
+scripts/                 harness and Firebase config helpers
+```
+
+## Build and run
+
+### iOS
+
+You need Xcode 27, iOS 26.0 or later, and a `GoogleService-Info.plist`. The repository is public, so that file is gitignored and a fresh clone does not build until you add one. Every route, on-device reading included, goes through a `FirebaseAI` instance that needs a configured `FirebaseApp`. The Check GoogleService-Info.plist script phase fails with a message naming the path.
+
+Swift Package Manager only. The Firebase Apple SDK is already linked from `https://github.com/firebase/firebase-ios-sdk` at version 12.13.0 up to the next major. Linked products: `FirebaseAILogic`, `FirebaseAppCheck`, `FirebaseRemoteConfig`. `12.13.0` itself has a `Package.swift` syntax error and does not include `AppAttestProviderFactory` (added in 12.14.0). The committed `Package.resolved` pins Firebase 12.19.3.
+
+1. Create a Firebase project. Google Analytics can stay off. Register an iOS app with the bundle ID `com.tade.LetterLens-iOS`.
 2. In the console open **AI Services → AI Logic**, click **Get started**, and choose the **Gemini Developer API**. The app builds and reads on device without this step, then fails every cloud call, so do it before the first cloud read. Leave the project on the no-cost Spark plan, with no Cloud Billing account.
-3. Download `GoogleService-Info.plist` for that iOS app and put it in `LetterLens-iOS/` (next to `LetterLens_iOSApp.swift`).
-4. Rebuild. Do not commit the plist.
+3. Download `GoogleService-Info.plist` for that iOS app and put it in `LetterLens-iOS/` (next to `LetterLens_iOSApp.swift`). Do not commit the plist.
+4. Open `LetterLens-iOS.xcodeproj` and run the **LetterLens-iOS** scheme.
 
-On the device, Firebase AI Logic is Apple Foundation Models (`FirebaseAI.SystemLanguageModel`). In the cloud it is the Gemini Developer API, `FirebaseAI.firebaseAI(backend: .googleAI())`. When a cloud read is allowed, the card session is a `HybridModel`: the system model is primary, and the Gemini model named by `card_model` is secondary.
+`LetterLens-iOS` is a synchronized folder, so the plist joins the app target on its own once it is present.
 
-## App Check debug token
+On a device, Firebase AI Logic is Apple Foundation Models (`FirebaseAI.SystemLanguageModel`). In the cloud it is the Gemini Developer API, `FirebaseAI.firebaseAI(backend: .googleAI())`. Simulator builds treat the system model as unavailable, so they do not wait on a 60-second on-device timeout; use a physical iPhone that supports Apple Intelligence to try the on-device path.
+
+#### App Check
 
 Debug builds use `AppCheckDebugProviderFactory`. Release builds use `AppAttestProviderFactory` when App Attest is supported, and `DeviceCheckProvider` otherwise. Token auto-refresh is turned on after Firebase is configured.
 
-The debug token is not in the repo. To pin one locally:
+The debug token is not in the repo. Run a Debug build, find `[AppCheckCore][I-GAC004001] App Check debug token: '…'` in the Xcode console, register that token in the Firebase console, and pin it locally as the `FIRAAppCheckDebugToken` environment variable on an unshared scheme under `LetterLens-iOS.xcodeproj/xcuserdata/` (gitignored). Do not commit the token, and do not commit a shared scheme that contains it.
 
-1. Run a Debug build once with `GoogleService-Info.plist` in the app.
-2. In the Xcode console, find the line `[AppCheckCore][I-GAC004001] App Check debug token: '…'`.
-3. Register that token in the Firebase console under App Check → Apps → Manage debug tokens.
-4. Product → Scheme → Edit Scheme… → Run → Arguments → Environment Variables.
-5. Add `FIRAAppCheckDebugToken` with that token as the value.
-6. Leave the scheme unshared. It must stay under `LetterLens-iOS.xcodeproj/xcuserdata/`, which is gitignored. Do not commit the token, and do not commit a shared scheme that contains it.
+#### Remote Config
 
-## Remote Config
+Bundled defaults live in `LetterLens-iOS/RemoteConfigDefaults.plist`. The keys match `firebase/remoteconfig.template.json`: `card_prompt`, `plan_prompt`, `card_schema_version` (2), `card_model` and `plan_model` (both `gemini-3.8-flash`), and `fallback_model` (`gemini-3.5-flash-lite`). `AppConfig` loads those defaults and calls `fetchAndActivate()` on launch when Firebase is configured. A letter gets at most three cloud attempts; a transient 429, 500, 502, 503 or 504 moves later attempts onto `fallback_model` when that name is set. 400, 401 and 403 stop immediately.
 
-Bundled defaults live in `LetterLens-iOS/RemoteConfigDefaults.plist`. The keys match `firebase/remoteconfig.template.json`: `card_prompt`, `plan_prompt`, `card_schema_version` (2), `card_model` and `plan_model` (both `gemini-3.8-flash`), and `fallback_model` (`gemini-3.5-flash-lite`). The first transient cloud status (429, 500, 502, 503, 504) moves later attempts onto `fallback_model` when that name is set. An empty name skips the switch. A letter gets at most three cloud attempts; 400, 401, and 403 stop immediately. `AppConfig` loads those defaults, calls `fetchAndActivate()` on launch when Firebase is configured, and exposes the values as typed properties.
+A published `card_schema_version` this build cannot decode is refused: the bundled prompts stay. Skipping a live deploy is fine; the app still runs with the bundled defaults.
 
-A published `card_schema_version` this build cannot decode is refused: the bundled prompts stay and the mismatch is logged. `LetterCard` reads version 2's closed `type` and `sender_kind` lists, and a prompt written for another version is answered in a shape this build cannot read. The live project published version 1 against a version 2 decoder for a while, which returned `not_sure` on every letter. Model names carry no schema, so those are still applied.
-
-Live Remote Config is deployed separately. From the repo root, `firebase.json` publishes `firebase/remoteconfig.template.json`:
+To publish the template from the repo root (`firebase.json` points at `firebase/remoteconfig.template.json`):
 
 ```bash
 firebase login
@@ -55,112 +110,65 @@ firebase deploy --only remoteconfig
 firebase remoteconfig:get
 ```
 
-`firebase login` opens a browser so you sign in yourself. Pass your own project id to `firebase use`; that command rewrites `.firebaserc`, so leave the committed file as it is. `firebase remoteconfig:get` prints the template now live on the project. Publishing replaces the whole template.
+`firebase login` opens a browser so you sign in yourself. Pass your own project id to `firebase use`; that command rewrites `.firebaserc`, so leave the committed file as it is. Publishing replaces the whole template.
 
-Skipping this is fine. The app reads the bundled defaults at launch, so it still runs with no live template, no plist, or a failed `fetchAndActivate()`.
+#### Share extension and app icon
 
-The Gemini Developer API free tier caps requests per minute, and crossing a cap returns HTTP 429. That is the case `fallback_model` exists for.
+`LetterLensShare` does not read anything. It has no Firebase, no model and no OCR: it copies the bytes into the App Group container (`group.com.tade.LetterLens-iOS`) and finishes. The app drains that inbox and runs the same pipeline a camera scan runs.
 
-## Scan to card
+The light, dark and tinted 1024 app icons are built from `design/app-icon-1024.png`:
 
-`RootView` opens Welcome on a first launch, then Home. Home pushes Scan, Privacy settings, and any stored letter. Scan takes a letter from VisionKit's document camera, a photo, or a PDF, and pushes the reading screen, which lands on the letter card or the scam warning. The card's **Plan next steps** pushes what-gets-sent, then the plan.
+```bash
+swift scripts/make-app-icon.swift design/app-icon-1024.png LetterLens-iOS/Assets.xcassets/AppIcon.appiconset
+```
 
-OCR stays on device (`RecognizeDocumentsRequest`, falling back to `VNRecognizeTextRequest`). The card prompt comes from `AppConfig`. Inference goes through Firebase AI Logic.
+To point a local build at another Firebase project's plist without committing it, use `scripts/use-firebase-config.sh`. It refuses a plist whose `BUNDLE_ID` is not `com.tade.LetterLens-iOS`, and keeps the original outside the repo.
 
-**Never upload** is the only privacy switch, and it is off by default.
+### Web
 
-- **Never upload on:** on-device only, full OCR text, no network for the letter. Nothing is ever sent, and **Plan next steps** is turned off. If the system model is unavailable, the app says it can't read privately on this iPhone and stops.
-- **Never upload off:** a letter is still read on device first. Only when that is unavailable or fails does a sheet offer the cloud, and it asks before every cloud read. The sheet shows the redacted text and how many details were removed; nothing is uploaded until you tap Send. The session is a `HybridModel` (on-device first, cloud model from `card_model` as the fallback) or cloud-only when the system model is unavailable. Only the redacted text is in the prompt. Tokens such as `[NAME_1]` are filled back in on device before the quote check.
-- A plan is always a cloud call, so Never upload blocks it. With the switch off, what-gets-sent still asks first.
-- Photos are not sent. The saved history is the OCR text and the card, in a local SwiftData store.
+Details, including the `.env.local` keys, are in [web/app/README.md](web/app/README.md). The page itself runs in the browser; the toolchain needs Node.js 22 or later. From `web/app`:
 
-The badge is **Read on this iPhone** or **Read in the cloud**, from `response.rawResponse.modelVersion`. On-device is reported as `apple-foundation-models-system-language-model`.
+```bash
+cp .env.example .env.local
+npm install
+npm test
+npm run dev
+```
 
-## Next steps
+Fill in `.env.local` from the Firebase console. Do not commit that file, an App Check debug token, or an API key. Open [http://127.0.0.1:5173](http://127.0.0.1:5173) in Google Chrome (`127.0.0.1` or `localhost`).
 
-**Plan next steps** is always a cloud call and always behind the consent sheet, so Never upload blocks it. `PlanService` sends only the redacted letter and a card re-encoded from it, using `plan_prompt` and `plan_model` from Remote Config, with the same 429/503 retry and `fallback_model` switch the card uses. Personal details are put back on this iPhone, in the screen.
+```bash
+npm run build
+```
 
-The reply gives the steps, the "what to say" script, and the free or charity sources shown under **Where to get help**. If the cloud call fails, the screen falls back to the offline sample plan and the badge does not say **Planned in the cloud** — that pill appears only for a plan the cloud actually made.
-
-## Hosting the web app
-
-`firebase.json` deploys `web/app/dist` to Firebase Hosting. Build first, then deploy:
+typechecks and writes `dist/`. To publish to Firebase Hosting (`https://letterlens-ios.web.app` on this project):
 
 ```bash
 cd web/app && npm install && npm run build
 cd ../.. && firebase deploy --only hosting
 ```
 
-That publishes to `https://letterlens-ios.web.app` (substitute your own project). `firebase deploy --only hosting --dry-run` checks the config without shipping anything.
+`firebase deploy --only hosting --dry-run` checks the config without shipping anything. The App Check debug token is read only under `import.meta.env.DEV`, so a production build drops that branch. A hosted build needs `VITE_FIREBASE_APPCHECK_RECAPTCHA_SITE_KEY`. Without one, App Check does not start, the page says so, and cloud reads stay off — on-device reading in Chrome still works.
 
-The App Check debug token is read only under `import.meta.env.DEV`, so a production build drops that branch and the token is never in `dist/`. A hosted build needs `VITE_FIREBASE_APPCHECK_RECAPTCHA_SITE_KEY` instead. Without one, App Check does not start, the page says so, and **cloud reads stay off** — on-device reading in Chrome still works.
+The web app's bundled cloud model defaults are `gemini-3.5-flash-lite` for both `card_model` and `fallback_model`. If Remote Config is fetched, those names are replaced by the live template.
 
-## Share sheet
+## Tests
 
-`LetterLensShare` is a Share Extension. Sharing a photo or PDF from Mail, Files or Photos offers **LetterLens**, and the letter opens in the reading screen.
-
-The extension does not read anything. It has no Firebase, no model and no OCR: it copies the bytes into the App Group container (`group.com.tade.LetterLens-iOS`) and finishes. The app drains that inbox whenever Home is on screen, renders the pages, and runs the same pipeline a camera scan runs, so every privacy rule stays in one place.
-
-`NSExtensionContext.open` asks iOS to bring the app forward. That request is allowed to fail: the inbox is the contract, so a share still arrives the next time the app is opened. Both targets need the App Group in their entitlements; `Shared/SharedInbox.swift` is the only file compiled into both.
-
-The app target sets `ENABLE_USER_SCRIPT_SANDBOXING = NO`, which the project otherwise leaves on. The `Embed LetterLensShare` script phase copies the built `.appex` into `PlugIns`, and the script sandbox blocks a phase from reading another target's product. Xcode's own embed phase has no spelling in the Xcode 27 JSON project format that we could find; adding the target through Xcode's UI would write one, and this setting can go back to `YES` the moment it does.
-
-## App icon
-
-`AppIcon.appiconset` holds the light, dark and tinted 1024s. All three are built from one piece of artwork, `design/app-icon-1024.png`:
+Unit tests for the redactor, quote check, date parser, card validator and related guards live in `LetterLens-iOSTests` and use Swift Testing. They use short synthetic strings, not real letters. Pick an iOS 26 simulator you have installed:
 
 ```bash
-swift scripts/make-app-icon.swift design/app-icon-1024.png LetterLens-iOS/Assets.xcassets/AppIcon.appiconset
+xcodebuild test -scheme LetterLens-iOS -destination 'platform=iOS Simulator,name=iPhone 16,OS=26.0' -only-testing:LetterLens-iOSTests
 ```
 
-Light and dark are the artwork itself: it carries its own dark ground, so it needs no separate dark cut. Tinted is the same artwork in greyscale, which is what iOS wants — it applies the wallpaper tint to the luminance. None of the three carries an alpha channel, because App Store Connect rejects an icon that has one.
+Change the simulator name to one listed by `xcrun simctl list devices available`.
 
-The artwork is full bleed, with no rounded tile of its own, because iOS masks the corners itself.
-
-Note that the icon and `LetterLensLogo`, the mark drawn inside the app, are now separate drawings. They can drift.
-
-## Swapping the Firebase project
-
-A harness run needs the cloud model to answer. When the usual project's model is unavailable, `scripts/use-firebase-config.sh` points the app at another project's `GoogleService-Info.plist` and puts the original back afterwards:
+Web tests:
 
 ```bash
-scripts/use-firebase-config.sh --which                  # which project is active
-scripts/use-firebase-config.sh /path/to/GoogleService-Info.plist
-scripts/use-firebase-config.sh --restore
+cd web/app && npm test
 ```
 
-It refuses a plist whose `BUNDLE_ID` is not `com.tade.LetterLens-iOS`, and keeps the original in `~/.letterlens/configs`, outside the repo, so a swap cannot be committed. Only the plist changes: the prompts and bundled Remote Config defaults stay put, and the harness skips `fetchAndActivate()`, so the other project needs no Remote Config template.
-
-A different project means a different App Check app. Run once, find `[AppCheckCore][I-GAC004001] App Check debug token` in the console, and register that token on the new project before expecting a cloud read to work.
-
-## 15-letter harness
-
-Debug builds only. Launch argument `-LLHarness`. The test-kit letters are not in this repo. Point the environment variables at a local copy of that `letters` folder.
-
-PNG is the default and goes through Vision OCR. `LL_HARNESS_SOURCE=txt`, or a second argument `-LLHarnessText`, reads the `.txt` files and skips OCR.
-
-Default consent is off, so the run is on-device only. `LL_CLOUD_CONSENT=1` allows the redacted cloud/hybrid path. `LL_NEVER_UPLOAD=1` forces on-device even if consent is set.
-
-From the repo, with a booted Simulator that has the Debug app installed:
-
-```bash
-SIMCTL_CHILD_LL_HARNESS_IN="/absolute/path/to/letters" \
-SIMCTL_CHILD_LL_HARNESS_OUT="/absolute/path/to/run" \
-xcrun simctl launch --console --terminate-running-process booted com.tade.LetterLens-iOS -LLHarness
-```
-
-Text instead of OCR:
-
-```bash
-SIMCTL_CHILD_LL_HARNESS_IN="/absolute/path/to/letters" \
-SIMCTL_CHILD_LL_HARNESS_OUT="/absolute/path/to/run" \
-SIMCTL_CHILD_LL_HARNESS_SOURCE="txt" \
-xcrun simctl launch --console --terminate-running-process booted com.tade.LetterLens-iOS -LLHarness
-```
-
-`simctl launch` passes each `SIMCTL_CHILD_` variable through to the app without the prefix. The same variables can be set on the Run action of a local scheme, with `-LLHarness` as an argument. Do not commit that scheme if it contains an App Check token.
-
-`xcrun simctl launch --console` always exits 0. The app still writes `exit_code` into `run.json` (`0` every letter produced a card, `1` a letter failed, `2` the input or output path could not be used). Use the script, which reads that file and exits with it:
+Debug iOS builds can also run a 15-letter harness with the launch argument `-LLHarness`. The test-kit letters and the answer key are not in this repository. Point `scripts/run-harness.sh` at a local copy:
 
 ```bash
 scripts/run-harness.sh /absolute/path/to/letters /absolute/path/to/run
@@ -169,34 +177,15 @@ scripts/run-harness.sh /absolute/path/to/letters /absolute/path/to/run --consent
 scripts/run-harness.sh /absolute/path/to/letters /absolute/path/to/run --never-upload
 ```
 
-`--txt` reads the `.txt` files and skips OCR. `--consent` sets cloud consent so a repeated on-device guardrail, internal error, or 60-second timeout can fall back to redacted cloud text. `--never-upload` forces on-device. `LL_SIM_UDID`, when set, chooses the Simulator. When it is unset the script uses `booted`. `LL_LETTER_GAP_SECONDS`, when set to a positive number of seconds, is the pause between letters. When it is unset the pause is 0. The script deletes `run.json` in the output directory before launch. If `LL_APPCHECK_DEBUG_TOKEN` is set in the environment, the script forwards it to the app as `FIRAAppCheckDebugToken`. It does not read a token from a file and it does not print the token.
-
-An on-device guardrail or sensitive-content error is retried once on the same route. A transient cloud status (429, 500, 502, 503, 504) waits 2s, then 5s, then 12s, plus up to 250ms of jitter, or `Retry-After` capped at 60s. The first of those moves later attempts onto `fallback_model` when that name is set. An empty name skips the switch. A letter gets at most three cloud attempts. 400, 401, and 403 stop immediately. `run.json` records `attempts` and the final `route` for each letter, plus `failed` and `exit_code` for the run. `NN.raw.json` records each attempt, including `model` and `backoff_ms`.
-
-For each letter number `NN` the output folder contains:
-
-| File | What it is |
-|---|---|
-| `NN.ocr.txt` | OCR text, or the `.txt` letter when text mode is on |
-| `NN.txt` | The same text. `score.py` looks for this name first |
-| `NN.raw.json` | Raw model replies (`responses[].text`), plus `error`, `model`, and `backoff_ms` on each attempt |
-| `NN.validated.json` | Validated card |
-| `NN.json` | The same validated card. This is the file `score.py` reads first |
-| `run.json` | `failed`, `exit_code`, `letter_gap_seconds`, and per letter `route`, `model`, `latency_ms`, `attempts`, `error` |
-
-Score against the local answer key, from the test-kit directory (that directory is not in this repo):
+`--txt` reads the `.txt` files and skips OCR. `--consent` allows the redacted cloud path if on-device reading fails. `--never-upload` forces on-device. See the script for the environment variables (`LL_SIM_UDID`, `LL_LETTER_GAP_SECONDS`, `LL_APPCHECK_DEBUG_TOKEN`). Score against a local answer key from the test-kit directory, not from this repo:
 
 ```bash
 python score.py --outputs /absolute/path/to/run --answers /absolute/path/to/answer_key.json --ocr /absolute/path/to/run
 ```
 
-Unit tests for the redactor, quote check, date parser, card validator, and guardrail classifier live in `LetterLens-iOSTests` and use Swift Testing. They use short synthetic strings, not the test-kit letters. Pick an iOS 26 simulator you have installed:
+## Disclaimer
 
-```bash
-xcodebuild test -scheme LetterLens-iOS -destination 'platform=iOS Simulator,name=iPhone 16,OS=26.0' -only-testing:LetterLens-iOSTests
-```
-
-Change the simulator name to one listed by `xcrun simctl list devices available`.
+LetterLens explains letters. It isn't legal or financial advice.
 
 ## Licence
 
